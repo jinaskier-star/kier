@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>구름 청소부 : Cloud Catcher</title>
+  <meta name="description" content="구름을 톡톡 잡아서 점수를 모으는 30초 미니게임!" />
+  <style>
+    :root{
+      --bg:#0ea5e9; /* sky */
+      --bg2:#38bdf8; /* sky light */
+      --fg:#ffffff;
+      --accent:#22c55e; /* green */
+      --accent2:#f59e0b; /* amber */
+      --danger:#ef4444;
+      --shadow:0 10px 25px rgba(0,0,0,.15);
+    }
+    *{box-sizing:border-box; touch-action:manipulation; -webkit-tap-highlight-color: transparent;}
+    html,body{height:100%;}
+    body{
+      margin:0; font-family: ui-rounded, system-ui, -apple-system, Segoe UI, Roboto, "Noto Sans KR", Apple SD Gothic Neo, Helvetica, Arial, sans-serif;
+      color:#0b1726; background: linear-gradient(180deg,var(--bg),var(--bg2));
+      overflow:hidden;
+    }
+    .wrap{position:relative; width:100%; height:100%;}
+    .sky{position:absolute; inset:0; overflow:hidden;}
+    .ui{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px;}
+    .card{width:min(680px, 92vw); background:rgba(255,255,255,.9); border-radius:24px; padding:24px; box-shadow:var(--shadow); backdrop-filter: blur(6px);}    
+    h1{margin:0 0 8px; font-size:clamp(28px, 5vw, 40px); letter-spacing:-.02em}
+    p{margin:.5rem 0; line-height:1.6}
+    .btn{display:inline-flex; align-items:center; justify-content:center; gap:10px; padding:14px 18px; border-radius:14px; border:0; font-weight:700; cursor:pointer; box-shadow:var(--shadow);}
+    .btn-primary{background:var(--accent); color:white;}
+    .btn-ghost{background:white; color:#0b1726;}
+    .btn-danger{background:var(--danger); color:#fff;}
+    .row{display:flex; gap:10px; flex-wrap:wrap}
+
+    .hud{position:absolute; top: env(safe-area-inset-top, 8px); left:0; right:0; display:flex; justify-content:space-between; padding:10px 14px; color:white; font-weight:800; text-shadow:0 2px 6px rgba(0,0,0,.3);}
+    .badge{background:rgba(0,0,0,.25); padding:8px 12px; border-radius:999px;}
+
+    .cloud{position:absolute; width:120px; height:70px; filter:drop-shadow(0 6px 6px rgba(0,0,0,.2));}
+    .puff{position:absolute; background:var(--fg); border-radius:999px;}
+
+    .tapFx{position:absolute; width:20px; height:20px; border-radius:50%; background:white; opacity:.8; pointer-events:none; animation:pop .35s ease-out forwards;}
+    @keyframes pop{0%{transform:scale(.3)} 80%{opacity:.2} 100%{transform:scale(2); opacity:0}}
+
+    .invis{display:none}
+  </style>
+</head>
+<body>
+  <div class="wrap" id="app">
+    <div class="sky" id="sky"></div>
+
+    <div class="hud invis" id="hud">
+      <div class="badge" id="time">⏱️ 30</div>
+      <div class="badge" id="score">☁️ 0</div>
+    </div>
+
+    <div class="ui" id="screenStart">
+      <div class="card">
+        <h1>구름 청소부 ☁️</h1>
+        <p>30초 동안 떠다니는 <b>검은 구름</b>을 톡! 터치해서 정화하세요. 흰 구름은 <b>보너스</b>☀️, 빨간 번개구름은 <b>감점</b>⚡️!</p>
+        <p style="opacity:.8">인스타그램 링크로 바로 플레이 가능. 점수는 자동으로 저장되지 않으며, 결과 공유 버튼으로 친구에게 도전장을 보내보세요.</p>
+        <div class="row" style="margin-top:12px">
+          <button class="btn btn-primary" id="btnStart">게임 시작</button>
+          <button class="btn btn-ghost" id="btnHow">방법 보기</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="ui invis" id="screenHow">
+      <div class="card">
+        <h1>어떻게 하나요?</h1>
+        <ul>
+          <li>손가락으로 <b>검은 구름</b>을 터치하면 +3점</li>
+          <li><b>흰 구름</b>은 +1점, <b>번개구름</b>은 -2점</li>
+          <li>연속으로 3번 성공하면 <b>콤보 보너스</b> +2점</li>
+          <li>30초가 끝나면 점수가 기록되고, 공유할 수 있어요</li>
+        </ul>
+        <div class="row" style="margin-top:12px">
+          <button class="btn btn-primary" id="btnStart2">바로 시작</button>
+          <button class="btn" id="btnBack">뒤로</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="ui invis" id="screenEnd">
+      <div class="card" id="endCard">
+        <h1>게임 종료!</h1>
+        <p><b id="finalScore">0</b> 점을 기록했어요 🎉</p>
+        <div class="row" style="margin-top:12px">
+          <button class="btn btn-primary" id="btnReplay">다시 하기</button>
+          <button class="btn" id="btnShare">결과 공유</button>
+          <button class="btn btn-ghost" id="btnCopy">링크 복사</button>
+        </div>
+        <p id="copiedMsg" style="opacity:.8; display:none; margin-top:8px">링크가 복사되었습니다. 인스타 DM/스토리에 붙여넣기 하세요!</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const qs = (s, el=document)=>el.querySelector(s);
+    const qsa = (s, el=document)=>[...el.querySelectorAll(s)];
+
+    // Simple state
+    let state = {
+      running:false,
+      time:30,
+      score:0,
+      combo:0,
+      lastTap:0,
+      spawnEvery:800, // ms
+      maxClouds:7,
+      tickId:null,
+      spawnId:null,
+    };
+
+    // UTM/ref capture for analytics or scoreboard URL
+    const params = new URLSearchParams(location.search);
+    const ref = params.get('ref')||'ig';
+
+    // Elements
+    const sky = qs('#sky');
+    const hud = qs('#hud');
+    const timeEl = qs('#time');
+    const scoreEl = qs('#score');
+    const sStart = qs('#screenStart');
+    const sHow = qs('#screenHow');
+    const sEnd = qs('#screenEnd');
+    const finalScore = qs('#finalScore');
+    const copiedMsg = qs('#copiedMsg');
+
+    function show(el){[sStart,sHow,sEnd].forEach(e=>e.classList.add('invis')); el.classList.remove('invis');}
+    function showHUD(on){hud.classList.toggle('invis', !on)}
+
+    // Cloud factory
+    const TYPES = [
+      {key:'black', score:3, size:[110,68], speed:[.9,1.4]}, // target
+      {key:'white', score:1, size:[100,62], speed:[.6,1.1]}, // bonus
+      {key:'storm', score:-2, size:[120,74], speed:[1.0,1.6]} // danger
+    ];
+
+    function makeCloud(type){
+      const c = document.createElement('div');
+      c.className = 'cloud';
+      c.dataset.type = type.key;
+      const [w,h] = type.size;
+      c.style.width = w+'px';
+      c.style.height = h+'px';
+
+      // Build puffy cloud via circles
+      c.innerHTML = '';
+      const puff = (x,y,rx,ry,color)=>{
+        const p = document.createElement('div');
+        p.className='puff';
+        p.style.left=x+'%'; p.style.top=y+'%';
+        p.style.width=rx+'%'; p.style.height=ry+'%';
+        p.style.background=color; c.appendChild(p);
+      }
+      let baseColor = '#fff';
+      if(type.key==='black') baseColor = '#1f2937';
+      if(type.key==='storm') baseColor = '#374151';
+      puff(5,40,40,55,baseColor); puff(30,25,48,70,baseColor); puff(55,40,40,55,baseColor);
+      if(type.key==='storm'){
+        // lightning bolt
+        const bolt = document.createElement('div');
+        bolt.style.position='absolute'; bolt.style.left='62%'; bolt.style.top='58%'; bolt.style.width='0'; bolt.style.height='0';
+        bolt.style.borderLeft='10px solid transparent';
+        bolt.style.borderRight='10px solid transparent';
+        bolt.style.borderTop='20px solid #facc15';
+        c.appendChild(bolt);
+      }
+
+      // position
+      const vh = window.innerHeight; const vw = window.innerWidth;
+      const y = Math.random()*(vh*0.7) + vh*0.1; // avoid edges
+      const dir = Math.random()<.5 ? -1 : 1;
+      const startX = dir<0 ? vw + 40 : - (w + 40);
+      c.style.top = (y - h/2) + 'px';
+      c.style.left = startX + 'px';
+
+      // velocity
+      const spd = (Math.random()*(type.speed[1]-type.speed[0]) + type.speed[0]) * (vw/8);
+      c.dataset.vx = spd*dir;
+
+      c.addEventListener('pointerdown', (e)=>{
+        if(!state.running) return;
+        pulse(e.clientX, e.clientY);
+        let delta = type.score;
+        if(type.key==='black'){
+          state.combo++;
+          if(state.combo%3===0) delta += 2; // combo bonus
+        } else if(type.key==='storm'){
+          state.combo=0;
+        }
+        addScore(delta);
+        c.remove();
+      }, {passive:true});
+
+      sky.appendChild(c);
+      return c;
+    }
+
+    function pulse(x,y){
+      const fx = document.createElement('div');
+      fx.className='tapFx';
+      fx.style.left=(x-10)+'px'; fx.style.top=(y-10)+'px';
+      sky.appendChild(fx);
+      setTimeout(()=>fx.remove(), 360);
+    }
+
+    function addScore(v){
+      state.score += v;
+      if(state.score<0) state.score=0;
+      scoreEl.textContent = '☁️ '+state.score;
+    }
+
+    function loop(){
+      if(!state.running) return;
+      const clouds = qsa('.cloud', sky);
+      const vw = window.innerWidth;
+      clouds.forEach(c=>{
+        const x = (parseFloat(c.style.left)||0) + parseFloat(c.dataset.vx||0)*0.016; // ~60fps
+        c.style.left = x+'px';
+        if((parseFloat(c.dataset.vx)>0 && x>vw+200) || (parseFloat(c.dataset.vx)<0 && x<-200)) c.remove();
+      });
+      state.tickId = requestAnimationFrame(loop);
+    }
+
+    function spawner(){
+      if(!state.running) return;
+      const existing = qsa('.cloud', sky).length;
+      if(existing < state.maxClouds){
+        const roll = Math.random();
+        const type = roll<.55?TYPES[0] : roll<.85?TYPES[1] : TYPES[2];
+        makeCloud(type);
+      }
+      state.spawnId = setTimeout(spawner, state.spawnEvery * (0.6 + Math.random()*0.8));
+    }
+
+    function start(){
+      // Reset
+      state.running = true; state.time=30; state.score=0; state.combo=0;
+      timeEl.textContent = '⏱️ '+state.time; scoreEl.textContent = '☁️ 0';
+      qsa('.cloud', sky).forEach(c=>c.remove());
+      showHUD(true); show(sStart); sStart.classList.add('invis'); sHow.classList.add('invis'); sEnd.classList.add('invis');
+      // Timers
+      loop(); spawner();
+      const timer = setInterval(()=>{
+        if(!state.running){ clearInterval(timer); return; }
+        state.time--; timeEl.textContent = '⏱️ '+state.time;
+        if(state.time<=0){ clearInterval(timer); end(); }
+      }, 1000);
+    }
+
+    function end(){
+      state.running=false;
+      cancelAnimationFrame(state.tickId); clearTimeout(state.spawnId);
+      finalScore.textContent = state.score;
+      showHUD(false); show(sEnd);
+      // Add a tiny confetti-ish burst
+      for(let i=0;i<14;i++) setTimeout(()=>pulse(Math.random()*innerWidth, Math.random()*innerHeight*0.6+innerHeight*0.2), i*40);
+    }
+
+    // Share helpers
+    function share(){
+      const url = new URL(location.href);
+      url.searchParams.set('score', state.score);
+      url.searchParams.set('ref', ref);
+      const shareData = {
+        title: '구름 청소부 점수',
+        text: `내 점수는 ${state.score}점! 구름 청소부 도전해봐 ☁️`,
+        url: url.toString()
+      };
+      if(navigator.share){ navigator.share(shareData).catch(()=>{}); }
+      else { copyLink(url.toString()); }
+    }
+
+    function copyLink(text){
+      navigator.clipboard.writeText(text).then(()=>{
+        copiedMsg.style.display='block';
+        setTimeout(()=>copiedMsg.style.display='none', 2000);
+      });
+    }
+
+    // Buttons
+    qs('#btnStart').onclick=start;
+    qs('#btnStart2').onclick=start;
+    qs('#btnReplay').onclick=start;
+    qs('#btnHow').onclick=()=>show(sHow);
+    qs('#btnBack').onclick=()=>show(sStart);
+    qs('#btnShare').onclick=share;
+    qs('#btnCopy').onclick=()=>copyLink(location.href);
+
+    // Auto-scroll lock on iOS in-app browsers
+    window.addEventListener('touchmove', (e)=>{ if(state.running) e.preventDefault(); }, {passive:false});
+
+    // If opened with ?autoplay=1 from link, start directly
+    if(params.get('autoplay')==='1'){ showHUD(true); start(); }
+  </script>
+</body>
+</html>
